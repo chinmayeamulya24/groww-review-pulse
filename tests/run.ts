@@ -1,5 +1,5 @@
 /**
- * Acceptance tests T1–T12. Run with:  npm test
+ * Acceptance tests T1–T14. Run with:  npm test
  * T1–T5 and T11 use the REAL Gemini output (cached after the first run). T6–T10 use stubs/mocks and a temp folder,
  * so they never touch your real outputs. On a corporate SSL proxy run with NODE_OPTIONS=--use-system-ca.
  */
@@ -21,7 +21,8 @@ import { HINGLISH_RE, isEligibleQuote, isFaithfulQuote } from "../lib/eligibilit
 import { getExplainer, getInsights, getPulse, gatherForApproval } from "../lib/pipeline";
 import { validateInsights, validateExplainer, validatePulse } from "../lib/validate";
 import { runExplainer, ADVICE_RE } from "../lib/explainer";
-import { llmJson, LlmError, setLlmTransport } from "../lib/llm";
+import { llmJson, LlmError, setLlmTransport, withBusyRetry } from "../lib/llm";
+import { cached, cacheKey, seedGet } from "../lib/cache";
 import { loadManifest } from "../lib/feeSources";
 import { buildActions, decide, prepare, ApprovalError } from "../lib/approval";
 import { listTools, runToolCallsOn } from "../mcp/client";
@@ -89,7 +90,8 @@ async function status(p: Promise<unknown>): Promise<number> {
     validatePulse(pulse, ins);
     assert(pulse.words <= 250, `words=${pulse.words}`);
     for (const s of ["Top themes", "What users are saying", "Key observation", "Action ideas"]) assert(pulse.markdown.includes(`## ${s}`), `missing ${s}`);
-    assert(/Week of .*\(7 days\)/.test(pulse.markdown) && /fee issue over full 73-day window/.test(pulse.markdown), "header does not name both windows");
+    assert(/Week of 2026-12-17 to 2026-12-23, 7 days\*\* · 123 reviews/.test(pulse.markdown) && /fee issue over the full 74-day window/.test(pulse.markdown), "header does not name both windows");
+    assert(!/\)\)/.test(pulse.markdown), "doubled closing bracket in the pulse");
     return `${pulse.words} words, ${pulse.sections.length} sections`;
   });
 
@@ -253,16 +255,103 @@ async function status(p: Promise<unknown>): Promise<number> {
 
   // ---------- T11: timing on cached runs ----------
   delete process.env.OUT_DIR;
-  await t("T11", "each cached step < 60 s", async () => {
-    const times: Record<string, number> = {};
-    for (const [k, fn] of [["insights", () => getInsights("recent")], ["pulse", () => getPulse("recent")], ["explainer", () => getExplainer("recent")]] as const) {
-      const t0 = Date.now();
-      const r = await fn();
-      times[k] = (Date.now() - t0) / 1000;
-      assert(r.cached, `${k} was not served from cache`);
-      assert(times[k] < 60, `${k} took ${times[k]}s`);
+
+  // A "cold" instance has an empty runtime cache. Point OUT_DIR at an empty folder so only the committed seeds can answer.
+  const cold = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-cold-"));
+  process.env.OUT_DIR = cold;
+  setLlmTransport(async () => { throw new Error("the LLM must not be called when a committed seed exists"); });
+  await t("T11", "cold run: every step, both windows, answered from committed seeds in < 5 s, no LLM call", async () => {
+    const out: string[] = [];
+    for (const w of ["recent", "full"] as const) {
+      for (const [k, fn] of [["insights", () => getInsights(w)], ["pulse", () => getPulse(w)], ["explainer", () => getExplainer(w)]] as const) {
+        const t0 = Date.now();
+        const r = await fn();
+        const secs = (Date.now() - t0) / 1000;
+        assert(String(r.source) === "seed", `${w}/${k} came from "${r.source}", not the committed seed`);
+        assert(secs < 5, `${w}/${k} took ${secs.toFixed(2)}s`);
+        out.push(`${w}/${k} ${secs.toFixed(2)}s`);
+      }
     }
-    return Object.entries(times).map(([k, v]) => `${k} ${v.toFixed(2)}s`).join(", ");
+    return out.join(", ");
+  });
+  setLlmTransport(null);
+  delete process.env.OUT_DIR;
+  fs.rmSync(cold, { recursive: true, force: true });
+
+  await t("T13", "seed lookup: used before the LLM; a seed for another CSV/prompt never matches; refresh skips seeds", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-seedtest-"));
+    process.env.OUT_DIR = dir;
+    const calls = { n: 0 };
+    const used = (): number => calls.n;
+    const key = cacheKey("insights", "recent");
+    assert(seedGet(key), "no committed seed for the current CSV + prompt version (run: npm run seed)");
+
+    // 1) seed hit: no LLM call
+    const hit = await cached(key, false, async () => { calls.n++; return { x: 1 }; });
+    assert(String(hit.source) === "seed" && used() === 0, `expected a seed hit, got ${hit.source} with ${used()} LLM calls`);
+
+    // 2) a key built from a different prompt version is not found in the seeds, so the LLM runs
+    const prev = config.prompt_version;
+    config.prompt_version = "v0-other";
+    const otherKey = cacheKey("insights", "recent");
+    config.prompt_version = prev;
+    assert(otherKey !== key, "keys must differ when the prompt version differs");
+    const miss = await cached(otherKey, false, async () => { calls.n++; return { fresh: true }; });
+    assert(String(miss.source) === "fresh" && used() === 1, `stale seed was used: ${miss.source}`);
+    const again = await cached(otherKey, false, async () => { calls.n++; return { fresh: "again" }; });
+    assert(String(again.source) === "cache" && used() === 1, `runtime cache not used: ${again.source}`);
+
+    // 3) "Re-run (ignore cache)" skips seed and cache
+    const re = await cached(key, true, async () => { calls.n++; return { refreshed: true }; });
+    assert(String(re.source) === "fresh" && used() === 2, `refresh did not skip the seed: ${re.source}`);
+    delete process.env.OUT_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    return "seed hit = 0 LLM calls; other prompt version = miss; refresh = fresh LLM run";
+  });
+
+  await t("T14", "busy handling: a 429/timeout is retried once and reported; a second failure fails cleanly", async () => {
+    const busy = () => new LlmError("LLM request failed with HTTP 429 (busy, try again shortly).", "busy");
+    let notified = 0, calls = 0;
+    const ok = await withBusyRetry(async () => { calls++; if (calls === 1) throw busy(); return "done"; }, () => { notified++; }, 10);
+    assert(ok === "done" && calls === 2 && notified === 1, `success path: calls=${calls}, notified=${notified}`);
+
+    calls = 0; notified = 0;
+    let err: unknown;
+    try { await withBusyRetry(async () => { calls++; throw busy(); }, () => { notified++; }, 10); } catch (e) { err = e; }
+    assert(err instanceof LlmError && err.kind === "busy" && calls === 2 && notified === 1, `failure path: calls=${calls}, notified=${notified}`);
+
+    // errors that are NOT "busy" are never retried
+    calls = 0;
+    try { await withBusyRetry(async () => { calls++; throw new LlmError("bad key", "config"); }, undefined, 10); } catch { /* expected */ }
+    assert(calls === 1, `a non-busy error was retried (${calls} calls)`);
+
+    // end to end through the pipeline: no seed, no cache, a busy model on the first call
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-busy-"));
+    process.env.OUT_DIR = dir;
+    let n = 0;
+    const key = cacheKey("insights", "recent", "busy-test");
+    const r = await cached(key, true, () => withBusyRetry(async () => { n++; if (n === 1) throw busy(); return { ok: true }; }, undefined, 10));
+    delete process.env.OUT_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+    assert(String(r.source) === "fresh" && n === 2, `pipeline retry: source=${r.source}, calls=${n}`);
+    // DAILY quota: not retried (it cannot clear in seconds) ...
+    let dailyCalls = 0;
+    try { await withBusyRetry(async () => { dailyCalls++; throw new LlmError("LLM request failed with HTTP 429 (Gemini quota reached for today).", "busy", true); }, undefined, 10); } catch { /* expected */ }
+    assert(dailyCalls === 1, `a daily-quota 429 was retried (${dailyCalls} calls)`);
+
+    // ... and "Re-run (ignore cache)" that hits the quota serves the saved result for that key instead of an error.
+    const qdir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-quota-"));
+    process.env.OUT_DIR = qdir;
+    const seededKey = cacheKey("insights", "recent");
+    const fb = await cached(seededKey, true, async () => { throw new LlmError("LLM request failed with HTTP 429 (Gemini quota reached).", "busy"); });
+    assert(String(fb.source) === "seed_fallback" && !!fb.value, `quota on Re-run did not fall back to the saved result (source=${fb.source})`);
+    // A non-quota failure is NOT hidden behind saved results.
+    let hidden = false;
+    try { await cached(seededKey, true, async () => { throw new LlmError("bad key", "config"); }); hidden = true; } catch { /* expected */ }
+    assert(!hidden, "a non-quota error was hidden by the saved-result fallback");
+    delete process.env.OUT_DIR;
+    fs.rmSync(qdir, { recursive: true, force: true });
+    return "retried once and told the caller; daily quota not retried; quota on Re-run -> saved results; other errors surface";
   });
 
   // ---------- T12: key-leak grep over everything git would commit ----------

@@ -37,12 +37,12 @@ export function windowRows(rows: Review[], w: WindowKey): { rows: Review[]; labe
   if (w === "full") {
     const start = new Date(Math.min(...rows.map((r) => +new Date(r.date))));
     const days = Math.round((+end - +start) / 864e5) + 1;
-    return { rows, label: `${day(start)} to ${day(end)} (${days} days)` };
+    return { rows, label: `${day(start)} to ${day(end)}, ${days} days` };
   }
   const start = new Date(+end - (config.analysis.recent_window_days - 1) * 864e5);
   start.setUTCHours(0, 0, 0, 0);
   const r = rows.filter((x) => +new Date(x.date) >= +start);
-  return { rows: r, label: `${day(start)} to ${day(end)} (${config.analysis.recent_window_days} days)` };
+  return { rows: r, label: `${day(start)} to ${day(end)}, ${config.analysis.recent_window_days} days` };
 }
 
 export function profile() {

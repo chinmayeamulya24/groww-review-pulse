@@ -19,7 +19,8 @@ const cap = (s: string, n: number) => {
 
 function render(ins: Insights, lines: string[], obs: string, actions: string[]): string {
   const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
-  const head = `**Week of ${ins.window_label}** · ${ins.review_count} reviews · fee issue over ${ins.fee_window_label}`;
+  // "Week of" only for the 7-day window; the full window is 74 days, so it is called a "Period".
+  const head = `**${ins.window === "recent" ? "Week of" : "Period"} ${ins.window_label}** · ${ins.review_count} reviews · fee issue over ${ins.fee_window_label}`;
   const quotes = ins.quotes.map((q) => `- ${stars(q.rating)} “${q.text}”`).join("\n");
   return [
     `# Weekly Product Pulse`,

@@ -2,14 +2,18 @@ import { z } from "zod";
 import { config } from "./config";
 
 export class LlmError extends Error {
-  constructor(message: string, public kind: "config" | "http" | "refusal" | "json" = "http") {
+  /**
+   * "busy" = rate limit (429), server trouble (5xx) or a timeout. These are retried once by the caller.
+   * `daily` = the 429 is the free tier's per-DAY quota, so retrying within seconds cannot help.
+   */
+  constructor(message: string, public kind: "config" | "http" | "refusal" | "json" | "busy" = "http", public daily = false) {
     super(message);
   }
 }
 
 type Provider = "gemini" | "groq" | "openai" | "anthropic" | "mistral";
 const provider = (): Provider => (process.env.LLM_PROVIDER || "gemini") as Provider;
-const model = () => process.env.LLM_MODEL || "gemini-3.5-flash";
+const model = () => process.env.LLM_MODEL || "gemini-3.5-flash-lite";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -24,21 +28,31 @@ function key(name: string): string {
   return v;
 }
 
+/** One HTTP call. Rate limits (429), server errors (5xx) and timeouts become LlmError("busy") so they can be retried once. */
 async function post(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
-  // 429 / 5xx: back off 1 s, then 3 s, then fail.
+  // Short in-call back-off (1 s, then 3 s) for brief blips. A longer busy spell is retried once by withBusyRetry().
   const waits = [1000, 3000];
   for (let attempt = 0; ; attempt++) {
     let res: Response | null = null;
     try {
       res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(40000) });
     } catch (e) {
-      if (attempt >= waits.length) throw new LlmError(`LLM network error: ${(e as Error).message}`);
+      const timedOut = (e as Error).name === "TimeoutError" || (e as Error).name === "AbortError";
+      if (attempt >= waits.length) throw new LlmError(timedOut ? "Gemini timed out." : `LLM network error: ${(e as Error).message}`, "busy");
       await sleep(waits[attempt]);
       continue;
     }
     if (res.ok) return res.json();
-    if ((res.status === 429 || res.status >= 500) && attempt < waits.length) { await sleep(waits[attempt]); continue; }
-    throw new LlmError(`LLM request failed with HTTP ${res.status}${res.status === 429 || res.status >= 500 ? " (busy, try again shortly)" : ""}.`);
+    const busy = res.status === 429 || res.status >= 500;
+    // The free-tier DAILY quota says "PerDay" in its error details. No point backing off for it.
+    const text = busy ? await res.text().catch(() => "") : "";
+    const daily = res.status === 429 && /PerDay/i.test(text);
+    if (busy && !daily && attempt < waits.length) { await sleep(waits[attempt]); continue; }
+    throw new LlmError(
+      res.status === 429 ? `LLM request failed with HTTP 429 (Gemini quota reached${daily ? " for today" : ""}).` : `LLM request failed with HTTP ${res.status}${busy ? " (busy, try again shortly)" : ""}.`,
+      busy ? "busy" : "http",
+      daily,
+    );
   }
 }
 
@@ -54,9 +68,13 @@ async function callProvider(system: string, user: string): Promise<string> {
         {
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: "user", parts: [{ text: user }] }],
-          // thinkingBudget 0: this model's hidden "thinking" tokens otherwise eat the output budget
-          // and the JSON reply gets cut off (finishReason MAX_TOKENS). Our tasks are extraction, not reasoning.
-          generationConfig: { temperature: t, maxOutputTokens: max, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
+          // Thinking: gemini-3.5-flash spends hidden "thinking" tokens that cut the JSON off unless thinkingBudget is 0.
+          // gemini-3.5-flash-lite does not think (0 thinking tokens) and REJECTS thinkingConfig with HTTP 400, so it is
+          // only sent to models that accept it.
+          generationConfig: {
+            temperature: t, maxOutputTokens: max, responseMimeType: "application/json",
+            ...(/lite/i.test(model()) ? {} : { thinkingConfig: { thinkingBudget: 0 } }),
+          },
         },
       )) as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } };
       if (d.promptFeedback?.blockReason) throw new LlmError(`The model refused the request (${d.promptFeedback.blockReason}).`, "refusal");
@@ -122,4 +140,23 @@ export async function llmJson<T>(system: string, user: string, schema: z.ZodType
     }
   }
   throw new LlmError(`The model did not return valid JSON after a retry (${lastProblem}).`, "json");
+}
+
+/**
+ * Step-level retry. If a step fails because Gemini is busy (429 / 5xx / timeout), wait briefly and run the whole step
+ * ONE more time. `onBusy` lets the caller tell the user ("Gemini is busy, retrying…"). A second failure is returned as an error.
+ */
+export async function withBusyRetry<T>(fn: () => Promise<T>, onBusy?: () => void, waitMs = 4000): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    // A DAILY quota 429 will not clear in 4 seconds, so don't spend another call on it.
+    if (e instanceof LlmError && e.kind === "busy" && e.daily) throw e;
+    if (e instanceof LlmError && e.kind === "busy") {
+      onBusy?.();
+      await sleep(waitMs);
+      return await fn();
+    }
+    throw e;
+  }
 }

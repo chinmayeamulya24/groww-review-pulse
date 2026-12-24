@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   try {
     const b = await body<{ window?: string; refresh?: boolean }>(req);
     const r = await getInsights(windowOf(b.window), !!b.refresh);
-    return NextResponse.json({ ok: true, cached: r.cached, insights: r.value });
+    return NextResponse.json({ ok: true, cached: r.cached, source: r.source, retried: r.retried, notice: r.source === "seed_fallback" ? "Gemini quota reached — showing saved results" : undefined, insights: r.value });
   } catch (e) {
     return fail(e);
   }

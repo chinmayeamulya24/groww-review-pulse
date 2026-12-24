@@ -18,8 +18,8 @@
 | D1 | **Fee and sources.** The fee is **brokerage** (49 mentions, the top specific fee); code still recomputes it from the CSV. The **only place facts come from** is saved text of official pages: `groww.in/pricing` (main), plus the Groww Help page "What fees does Groww charge?" and a SEBI page that states the brokerage ceiling, **if each returns HTTP 200 and contains the word "brokerage"**. If no official second source passes, use `investor.sebi.gov.in` labelled "Reference (regulator), not a fact source" and write the explainer from groww.in/pricing only. | PRD §8.5 (the SEBI and AMFI landing pages have no brokerage text) |
 | D2 | **The "confusion" comes from data, not a story.** The LLM summarises what the brokerage reviews say, from the evidence reviews only, and counts how many say *high/expensive* vs. *hidden/unexpected* vs. *unclear*. The counts are shown in the UI. The "0 AMC / no hidden charges" story is not hard-coded. | PRD §8.4 |
 | D3 | **Quotes are chosen by ID.** Code builds the eligible review list (12–60 words, no Hinglish markers, no profanity, no names after Mr/Ms/sir/madam, no spelled-out phone numbers). The LLM returns IDs only; code prints the quote text from the CSV (trimmed at a sentence boundary with "…" if over 2 sentences). An ineligible ID is replaced by the eligible review with the most thumbs-up in that theme. | FR1 "replace with the real text" |
-| D4 | **The week.** Themes, top 3 and quotes cover the **last 7 days** (data ends 2026-12-23) by default; a UI toggle switches to the **full 73-day window**. The **fee issue is always detected over the full 73 days**. The pulse header names both windows. | "weekly" was undefined |
-| D5 | **LLM = Gemini** (same model as Milestone 4), key in `x-goog-api-key` header, JSON mode, temperature 0.2. A provider switch exists for groq, openai, anthropic, mistral. | PRD §9.2 / §10 default of Groq |
+| D4 | **The week.** Themes, top 3 and quotes cover the **last 7 days**, defined as the 7 calendar days ending 2026-12-23 (2026-12-17 to 2026-12-23): **123 reviews**, by default; a UI toggle switches to the **full 74-day window** (2026-10-11 to 2026-12-23, 1,374 reviews). The **fee issue is always detected over the full 74 days**. The pulse header names both windows. | "weekly" was undefined |
+| D5 | **LLM = Gemini `gemini-3.5-flash-lite`**, key in `x-goog-api-key` header, JSON mode, temperature 0.2. Started on `gemini-3.5-flash` (the Milestone 4 model) but switched to flash-lite after the free-tier daily quota for flash ran out during testing. A provider switch exists for groq, openai, anthropic, mistral. | PRD §9.2 / §10 default of Groq |
 | D6 | **MCP backend = local only.** Zapier is blocked on the work laptop. `mcp/backends/zapier.ts` is a stub that throws "not configured". The Approval tab renders the appended doc entry and an email preview (To, Subject, Body, "DRAFT — not sent") and offers downloads of `notes_log.md` and `email_draft.eml`. | FR4 `zapier` backend |
 
 Also added in v1.1: single-use approval tokens with a 15-minute expiry, zod validation and one retry of every LLM response, a result cache, separate API calls per step to stay under 60 s, and tests T1–T12.
@@ -47,7 +47,7 @@ Sending email. Real-time Q&A (that's Milestone 4). Investment advice or performa
 Product manager (weekly pulse). Support lead (reusable fee explainer). Approver (previews the exact tool calls).
 
 ## 5. User flow
-1. Open the app → dataset summary. 2. Choose the window (last 7 days or full 73 days) and click **Run analysis**. 3. Review Insights, Weekly pulse and Fee explainer. 4. Open **Approval**, see the exact 2 tool calls. 5. **Approve & run** or **Reject**. 6. See the rendered doc entry, the email preview (not sent) and download buttons.
+1. Open the app → dataset summary. 2. Choose the window (last 7 days or full 74 days) and click **Run analysis**. 3. Review Insights, Weekly pulse and Fee explainer. 4. Open **Approval**, see the exact 2 tool calls. 5. **Approve & run** or **Reject**. 6. See the rendered doc entry, the email preview (not sent) and download buttons.
 
 ## 6. Functional requirements
 Same as v1.0 FR1–FR5 with D1–D6 applied. The API is split into `/api/dataset`, `/api/insights`, `/api/pulse`, `/api/explainer`, `/api/prepare`, `/api/approve`.
@@ -56,7 +56,7 @@ Same as v1.0 FR1–FR5 with D1–D6 applied. The API is split into `/api/dataset
 Public reviews only, PII masked. Fee facts only from allow-listed official pages. No advice, no return figures. No auto-send; approval for every action. No keys in the repo (a grep runs before each commit). The CSV is a committed snapshot. Tunable values live in `config.json`; keys and the model name in `.env.local`. Public, anonymised review text is Green data.
 
 ## 8. Data
-Source: Google Play, *Groww Stocks, Mutual Fund, IPO* (`com.nextbillion.groww`). Window **2026-10-11 → 2026-12-23** (73 days). Collected once with `collect_reviews.py` v2 (`MAX_REVIEWS=9000`, via truststore).
+Source: Google Play, *Groww Stocks, Mutual Fund, IPO* (`com.nextbillion.groww`). Window **2026-10-11 → 2026-12-23** (74 days). Collected once with `collect_reviews.py` v2 (`MAX_REVIEWS=9000`, via truststore).
 
 | Metric | Value |
 |---|---|
@@ -83,4 +83,4 @@ T1 themes · T2 quotes · T3 fee evidence · T4 pulse · T5 explainer · T6 advi
 Prototype link, GitHub repo, `docs/weekly_pulse.md/.pdf`, `docs/notes_snippet.md`, `docs/email_draft.txt`, `data/01_reviews/reviews_sample.csv`, `docs/sources.md` (4–6 URLs), README.
 
 ## 13. Risks
-Gemini overload on the free tier (retry with back-off, clear error). Vercel read-only disk (write to `/tmp`, offer downloads). A 73-day window instead of 84 (within the 8–12 week brief). About 9% Hinglish kept in analysis but excluded from quotes. Old tokens shared in chat must be rotated.
+Gemini overload or quota on the free tier (retry once with back-off; on a quota 429, show the committed saved results with the note "Gemini quota reached — showing saved results"). Vercel read-only disk (write to `/tmp`, offer downloads). A 74-day window instead of 84 (within the 8–12 week brief). About 9% Hinglish kept in analysis but excluded from quotes. Old tokens shared in chat must be rotated.

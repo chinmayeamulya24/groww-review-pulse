@@ -142,7 +142,7 @@ export async function runInsights(w: WindowKey): Promise<Insights> {
   return {
     window: w,
     window_label: pf.window_label,
-    fee_window_label: "full 73-day window",
+    fee_window_label: "the full 74-day window",
     review_count: pf.window_rows,
     fee_review_count: pf.fee.evidence.length,
     themes,

@@ -8,7 +8,7 @@ Milestone 5: **Review → Internal Pulse → Customer Communication (MCP, approv
 
 ## What it does
 
-1. Reads **1,374 clean public Play Store reviews** of Groww (2026-10-11 → 2026-12-23, 73 days).
+1. Reads **1,374 clean public Play Store reviews** of Groww (2026-10-11 → 2026-12-23, 74 days).
 2. Groups them into **up to 5 themes** (top 3 ranked) with 3 word-for-word quotes, and finds **one fee issue** backed by real reviews.
 3. Writes a **weekly product pulse** (250 words or fewer) and a **customer fee explainer** (6 bullets or fewer) from official pages only.
 4. Shows the exact 2 MCP tool calls. **Nothing is logged or drafted until a human approves, and emails are never sent** (the only mail tool creates a draft).
@@ -30,7 +30,8 @@ Two real quotes (verbatim from the CSV):
 npm install
 cp .env.example .env.local        # then fill in the values (never commit this file)
 npm run dev                       # http://localhost:3000
-npm test                          # T1–T13 acceptance tests (uses the real model once, then the cache)
+npm test                          # T1–T14 acceptance tests
+npm run seed -- --restart         # rebuild the committed saved results (6 fresh Gemini runs)
 ```
 
 Environment variables (`.env.local`; commit only `.env.example`):
@@ -38,7 +39,7 @@ Environment variables (`.env.local`; commit only `.env.example`):
 | Variable | Required | Purpose |
 |---|---|---|
 | `LLM_PROVIDER` | yes | `gemini` (default). Also supported: `groq`, `openai`, `anthropic`, `mistral`. |
-| `LLM_MODEL` | yes | Model name, for example `gemini-3.5-flash`. |
+| `LLM_MODEL` | yes | `gemini-3.5-flash-lite` (what the live app uses; see below). |
 | `GEMINI_API_KEY` | yes | Key for the chosen provider. Sent in the `x-goog-api-key` header. |
 | `APPROVAL_SECRET` | yes | Random string, 32+ characters. Signs the approval token. |
 | `EMAIL_TO` | yes | Recipient written into the email draft. Nothing is sent. |
@@ -89,23 +90,41 @@ data/fee_sources/                   (saved text of the official pages)
 
 Pipeline: **prefilter** (code scores reviews, flags fee reviews) → **insights** (LLM returns IDs and groups; code drops unknown IDs, recomputes counts, prints quotes from the CSV, enforces 3+ evidence reviews) → **pulse** → **explainer** (written only from saved official text) → **prepare** → **approve**.
 
-Each step is a separate request, so each stays well under 60 seconds. Results are cached on `sha256(csv) + window + step + prompt version`; the **Re-run (ignore cache)** button skips the cache.
+Each step is a separate request, so each stays well under 60 seconds.
+
+### Saved results (fast first run)
+
+Each step's result is looked up in this order:
+
+1. **Saved results committed to the repo** (`data/seed/`, 6 files: both windows × insights, pulse, explainer). They were produced by fresh Gemini runs on this CSV and validated against it, then committed. A reviewer's first run reads these and takes about a second per step.
+2. **Runtime cache** (`data/cache`, or `/tmp/output/cache` on Vercel).
+3. **A fresh Gemini run.**
+
+Every file is named by the same key, `sha256(csv) + window + step + prompt version` (+ the upstream result). If the CSV, a prompt or `prompt_version` in `config.json` changes, the saved results no longer match and the app falls through to a fresh run. Rebuild them with `npm run seed -- --restart`.
+
+**Re-run (ignore cache)** skips both the saved results and the cache and asks Gemini again. The step timings under the controls say where each result came from ("saved result", "cached", "fresh Gemini run").
+
+### When Gemini is busy
+
+If a step gets a rate limit (429), a server error (5xx) or a timeout, the page shows **"Gemini is busy, retrying…"** and runs the step once more. The server also retries the model call once inside the step. If it is still busy after that, the page asks you to try again in a moment. It never shows partial results as if they were complete.
 
 ## Decisions (PRD v1.1)
 
-- **Windows (D4).** Themes, the top 3 and quotes cover the **last 7 days** (2026-12-17 → 2026-12-23, 123 reviews) by default. A toggle switches to the **full 73-day window**. The **fee issue is always detected over the full 73 days**, because 7 days has too few fee mentions. The pulse header states both windows.
+- **Windows (D4).** Themes, the top 3 and quotes cover the **last 7 days**, defined as the 7 calendar days ending 2026-12-23 (2026-12-17 to 2026-12-23): **123 reviews**, by default. A toggle switches to the **full 74-day window** (2026-10-11 to 2026-12-23, 1,374 reviews). The **fee issue is always detected over the full 74 days**, because 7 days has too few fee mentions. The pulse header states both windows.
 - **Sources (D1).** Brokerage facts come only from saved text of official pages: `groww.in/pricing` (main, cited link 1) and a SEBI page stating the exchange bye-law ceiling of 2.5% of contract value (cited link 2). The Groww Help page is read as an extra fact source. `investor.sebi.gov.in` has no brokerage text, so it is only a reference and is not cited. See [docs/sources.md](docs/sources.md).
 - **Quotes (D3).** The model returns only review IDs. Code prints the text from the CSV, from an eligible list: 12–60 words, no Hinglish markers, no profanity, no names after Mr/Ms/sir/madam, no spelled-out phone numbers. Text longer than two sentences is trimmed at a sentence boundary with “…”.
-- **LLM (D5).** Gemini, JSON mode, temperature 0.2, key in a header, zod validation, one retry on malformed JSON, back-off on 429/5xx. The model's hidden "thinking" is turned off (`thinkingBudget: 0`) because it otherwise used the whole output budget and cut the JSON off.
+- **LLM (D5).** Gemini, JSON mode, temperature 0.2, key in a header, zod validation, one retry on malformed JSON, back-off on 429/5xx.
+
+  **The app runs on `gemini-3.5-flash-lite`.** It started on `gemini-3.5-flash` (the Milestone 4 model), but development and testing used up that model's free-tier **daily** quota (Gemini returned HTTP 429 `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, resetting about 19 hours later). `gemini-3.5-flash-lite` has its own quota, so the app was switched to it. It is also faster here (about 2–8 s per step instead of 15–45 s). The committed saved results were built with it. Note: flash-lite rejects the `thinkingConfig` setting, so the app only sends it to non-lite models.
 - **MCP backend (D6).** `local` only. `mcp/backends/zapier.ts` is a stub that throws "not configured"; a Zapier backend can be added later without changing the tools or the UI.
 
 ## Storage on Vercel (how it works)
 
-Vercel functions run on a read-only filesystem, apart from a temporary `/tmp` folder. The app writes its generated files (`notes_log.md`, `email_draft.eml`, the approval log, the cache) under `/tmp/output` as the MCP side effect. The UI does not read them back: every output the reviewer sees comes from the `/api/approve` response and is downloaded in the browser as a Blob. The committed sample under `docs/` is read from the deployed bundle.
+Vercel functions run on a read-only filesystem, apart from a temporary `/tmp` folder. The app writes its generated files (`notes_log.md`, `email_draft.eml`, the approval log, the cache) under `/tmp/output` as the MCP side effect. The UI does not read them back: every output the reviewer sees comes from the `/api/approve` response and is downloaded in the browser as a Blob. The committed sample under `docs/` and the saved results under `data/seed/` are read from the deployed bundle.
 
 ## Tests
 
-`npm test` runs the acceptance tests **T1–T12 plus T9b** and prints one pass/fail table.
+`npm test` runs the acceptance tests **T1–T14 plus T9b** and prints one pass/fail table.
 
 | # | What it checks |
 |---|---|
@@ -120,8 +139,10 @@ Vercel functions run on a read-only filesystem, apart from a temporary `/tmp` fo
 | T9 | Reject writes no files; approve writes both; the email has `X-Unsent: 1` |
 | T9b | With an unwritable disk, `/api/approve` still returns the full outputs |
 | T10 | The local server lists exactly the two tools; a mock server that offers a send tool is never asked to send |
-| T11 | Each cached step runs in under 60 seconds |
+| T11 | Cold run: every step in both windows is answered from the committed saved results in under 5 seconds, with no model call |
 | T12 | The key-leak grep over every committable file finds nothing |
+| T13 | Saved results are used before the model; a key for another CSV or prompt version never matches; Re-run skips them |
+| T14 | A busy model (429 / timeout) is retried once and reported; a second failure fails cleanly; other errors are not retried |
 
 ## Data and privacy
 
@@ -138,7 +159,7 @@ Only public reviews. User names and avatars were never stored; emails, phone num
 
 ## Limits
 
-- Play Store only, a fixed 73-day snapshot (not the full 84 days).
+- Play Store only, a fixed 74-day snapshot (not the full 84 days).
 - About 9% of clean reviews are Hinglish. They stay in the analysis, but are never used as quotes.
 - Only brokerage has official fact pages wired up. A different top fee would need sources added in `lib/feeSources.ts`.
 - The model can still group reviews loosely. Code checks every ID, count, quote and evidence review against the CSV, but the theme wording is the model's.

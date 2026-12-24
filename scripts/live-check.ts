@@ -77,7 +77,7 @@ async function req(path: string, payload?: unknown): Promise<{ status: number; s
 
   // ---- Full window ----
   const f = await req("/api/insights", { window: "full" });
-  log("POST /api/insights (full 73 days)", f.status === 200 && !!f.j.insights, `HTTP ${f.status}, ${f.secs.toFixed(1)}s${f.j.insights ? `, ${f.j.insights.review_count} reviews, ${f.j.insights.themes.length} themes` : ", " + f.j.error}`);
+  log("POST /api/insights (full 74 days)", f.status === 200 && !!f.j.insights, `HTTP ${f.status}, ${f.secs.toFixed(1)}s${f.j.insights ? `, ${f.j.insights.review_count} reviews, ${f.j.insights.themes.length} themes` : ", " + f.j.error}`);
   summary();
 
   function summary() {

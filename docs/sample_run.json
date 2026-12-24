@@ -1,8 +1,8 @@
 {
-  "run_at": "2026-12-24T11:57:27.870Z",
-  "window": "2026-12-17 to 2026-12-23 (7 days)",
+  "run_at": "2026-12-24T13:35:33.184Z",
+  "window": "2026-12-17 to 2026-12-23, 7 days",
   "fee": "brokerage",
-  "pulse_words": 226,
+  "pulse_words": 190,
   "explainer_bullets": 6,
   "tools": [
     "append_to_doc:ok",

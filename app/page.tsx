@@ -38,11 +38,35 @@ type Sample = { meta?: { run_at?: string; window?: string }; notes_markdown: str
 const TABS = ["Reviews", "Insights", "Weekly pulse", "Fee explainer", "Approval"] as const;
 type Tab = (typeof TABS)[number];
 
+class BusyError extends Error {}
+
 async function call<T>(url: string, payload?: unknown): Promise<T> {
-  const res = await fetch(url, payload === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  let res: Response;
+  try {
+    res = await fetch(url, payload === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  } catch {
+    throw new BusyError("Could not reach the server.");
+  }
   const j = await res.json().catch(() => ({ ok: false, error: `Unexpected response (HTTP ${res.status}).` }));
-  if (!res.ok || j.ok === false) throw new Error(j.error || `Request failed (HTTP ${res.status}).`);
+  if (!res.ok || j.ok === false) {
+    // 429 / 5xx / 504 (function timeout) or a "busy" error from the model: worth one more try.
+    const busy = j.kind === "busy" || res.status === 429 || res.status === 504 || res.status === 503;
+    if (busy) throw new BusyError(j.error || "Gemini is busy.");
+    throw new Error(j.error || `Request failed (HTTP ${res.status}).`);
+  }
   return j as T;
+}
+
+/** Retries ONCE when the step failed because Gemini was busy, and tells the user while it waits. */
+async function callWithRetry<T>(url: string, payload: unknown, onBusy: () => void): Promise<T> {
+  try {
+    return await call<T>(url, payload);
+  } catch (e) {
+    if (!(e instanceof BusyError)) throw e;
+    onBusy();
+    await new Promise((r) => setTimeout(r, 4000));
+    return await call<T>(url, payload);
+  }
 }
 
 const Stars = ({ n }: { n: number }) => (
@@ -107,28 +131,41 @@ export default function Home() {
   const [err, setErr] = useState<string>("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [secs, setSecs] = useState<number | null>(null);
+  const [steps, setSteps] = useState<{ name: string; secs: number; source: string }[]>([]);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => { call<Dataset>("/api/dataset").then(setData).catch((e) => setErr(e.message)); }, []);
 
   const run = useCallback(async (refresh: boolean) => {
-    setErr(""); setPulse(null); setExp(null); setPrep(null); setDone(null); setIns(null);
+    setErr(""); setNotice(""); setPulse(null); setExp(null); setPrep(null); setDone(null); setIns(null); setSteps([]);
     const t0 = Date.now();
+    const times: { name: string; secs: number; source: string }[] = [];
+    const timed = async <T extends { source?: string; retried?: boolean }>(name: string, label: string, url: string, payload: unknown): Promise<T> => {
+      const t = Date.now();
+      setBusy(label);
+      const r = await callWithRetry<T>(url, payload, () => setBusy("Gemini is busy, retrying…"));
+      if (r.source === "seed_fallback") setNotice("Gemini quota reached — showing saved results");
+      times.push({ name, secs: Math.round((Date.now() - t) / 100) / 10, source: r.source === "seed_fallback" ? "seed_fallback" : r.retried ? "retried" : r.source || "" });
+      setSteps([...times]);
+      return r;
+    };
     try {
-      setBusy("Reading reviews and grouping themes…");
-      const a = await call<{ insights: Insights }>("/api/insights", { window: win, refresh });
+      const a = await timed<{ insights: Insights; source?: string }>("Insights", "Reading reviews and grouping themes…", "/api/insights", { window: win, refresh });
       setIns(a.insights); setTab("Insights");
-      setBusy("Writing the weekly pulse…");
-      const b = await call<{ pulse: Pulse }>("/api/pulse", { window: win, refresh, insights: a.insights });
+      const b = await timed<{ pulse: Pulse; source?: string }>("Pulse", "Writing the weekly pulse…", "/api/pulse", { window: win, refresh, insights: a.insights });
       setPulse(b.pulse);
-      setBusy("Writing the fee explainer from official pages…");
-      const c = await call<{ explainer: Explainer }>("/api/explainer", { window: win, refresh, insights: a.insights });
+      const c = await timed<{ explainer: Explainer; source?: string }>("Explainer", "Writing the fee explainer from official pages…", "/api/explainer", { window: win, refresh, insights: a.insights });
       setExp(c.explainer);
       setBusy("Preparing the actions for approval…");
+      const t = Date.now();
       const d = await call<Prepared>("/api/prepare", { window: win, insights: a.insights, pulse: b.pulse, explainer: c.explainer });
+      times.push({ name: "Prepare", secs: Math.round((Date.now() - t) / 100) / 10, source: "" });
+      setSteps([...times]);
       setPrep(d);
       setSecs(Math.round((Date.now() - t0) / 100) / 10);
     } catch (e) {
-      setErr((e as Error).message);
+      const m = (e as Error).message || "";
+      setErr(/quota/i.test(m) ? "Gemini quota reached, and there is no saved result for this run. Click “Run analysis” (not Re-run) to see the saved results." : e instanceof BusyError ? "Gemini is still busy after one retry. Please click Run analysis again in a moment." : m);
     } finally {
       setBusy("");
     }
@@ -179,7 +216,7 @@ export default function Home() {
             {(["recent", "full"] as Win[]).map((w) => (
               <button key={w} type="button" onClick={() => setWin(w)} disabled={!!busy} aria-pressed={win === w}
                 className={`rounded-xl px-3.5 py-1.5 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mint-ink/40 ${win === w ? "bg-mint text-mint-ink" : "text-muted hover:bg-[#F4F2EC]"}`}>
-                {w === "recent" ? "Last 7 days" : "Full 73 days"}
+                {w === "recent" ? "Last 7 days" : "Full 74 days"}
               </button>
             ))}
           </div>
@@ -187,7 +224,16 @@ export default function Home() {
           <Btn kind="ghost" onClick={() => run(true)} disabled={!!busy || !data}><RefreshCcw size={15} strokeWidth={1.75} />Re-run (ignore cache)</Btn>
           {secs !== null && !busy && <span className="flex items-center gap-1.5 text-[12.5px] text-muted"><Clock size={13} strokeWidth={1.75} />{secs}s total</span>}
         </div>
-        {data && <p className="mt-3 text-[12.5px] text-muted">The fee issue is always detected over the full window ({data.profile.windows.full.label}), because 7 days has too few fee mentions.</p>}
+        {steps.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2" aria-label="Step timings">
+            {steps.map((st) => (
+              <Badge key={st.name} tone={st.source === "seed" || st.source === "cache" ? "mint" : st.source === "retried" || st.source === "seed_fallback" ? "peach" : "sky"}>
+                {st.name}: {st.secs}s{st.source === "seed" ? " · saved result" : st.source === "seed_fallback" ? " · quota reached, saved result" : st.source === "cache" ? " · cached" : st.source === "fresh" ? " · fresh Gemini run" : st.source === "retried" ? " · retried" : ""}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {data && <p className="mt-3 text-[12.5px] text-muted">The fee issue is always detected over the full window, {data.profile.windows.full.label}, because 7 days has too few fee mentions.</p>}
       </Card>
 
       <nav className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Sections">
@@ -199,6 +245,11 @@ export default function Home() {
         ))}
       </nav>
 
+      {notice && (
+        <div className="mb-4 flex gap-3 rounded-2xl border border-[#F5C9A9] bg-peach p-4 text-[14px] text-[#6B3A15]" role="status">
+          <Clock size={18} strokeWidth={1.75} className="mt-0.5 shrink-0" aria-hidden /><span>{notice}</span>
+        </div>
+      )}
       {err && <div className="mb-4"><ErrorBox text={err} /></div>}
       {busy && <div className="mb-4"><Loading text={busy} /></div>}
 
