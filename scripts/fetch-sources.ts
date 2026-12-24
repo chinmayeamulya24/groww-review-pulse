@@ -1,3 +1,4 @@
+export {};
 /**
  * Saves the official brokerage pages as plain text into data/fee_sources/ (D1).
  * Each page must return HTTP 200 and contain the word "brokerage" to be a FACT source.

@@ -1,3 +1,4 @@
+export {};
 /**
  * Key-leak grep (T12). Scans tracked/staged files for key patterns and for the exact secret values in .env.local.
  * Usage: tsx scripts/leak-check.ts [--staged]

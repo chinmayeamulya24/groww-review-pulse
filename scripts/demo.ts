@@ -1,3 +1,4 @@
+export {};
 /**
  * Runs the whole flow against a running server and prints a compact summary.
  * Usage: tsx scripts/demo.ts [baseUrl] [recent|full] [--approve|--reject] [--fresh]
