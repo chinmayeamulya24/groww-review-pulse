@@ -2,7 +2,7 @@
 
 Milestone 5: **Review → Internal Pulse → Customer Communication (MCP, approval-gated).**
 
-**Live prototype:** _LIVE_URL_
+**Live prototype:** https://groww-review-pulse-seven.vercel.app
 **GitHub:** https://github.com/chinmayeamulya24/groww-review-pulse
 **PRD:** [docs/PRD.md](docs/PRD.md) (v1.1)
 
