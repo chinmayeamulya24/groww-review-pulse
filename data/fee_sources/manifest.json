@@ -1,0 +1,50 @@
+[
+  {
+    "id": "groww_pricing",
+    "url": "https://groww.in/pricing",
+    "label": "Groww pricing",
+    "role": "fact",
+    "status": 200,
+    "chars": 18048,
+    "brokerage_mentions": 13,
+    "usable_as_fact": true,
+    "saved": true,
+    "checked_at": "2026-12-24T11:16:57.566Z"
+  },
+  {
+    "id": "groww_help_fees",
+    "url": "https://groww.in/help/stocks/sx-pricing/what-fees-does-groww-charge--78",
+    "label": "Groww Help: What fees does Groww charge?",
+    "role": "fact",
+    "status": 200,
+    "chars": 6756,
+    "brokerage_mentions": 3,
+    "usable_as_fact": true,
+    "saved": true,
+    "checked_at": "2026-12-24T11:16:57.566Z"
+  },
+  {
+    "id": "sebi_brokerage",
+    "url": "https://www.sebi.gov.in/sebi_data/commondocs/ar97983i_h.html",
+    "label": "SEBI: brokerage up to 2.5% of contract value",
+    "role": "fact",
+    "status": 200,
+    "chars": 4721,
+    "brokerage_mentions": 4,
+    "usable_as_fact": true,
+    "saved": true,
+    "checked_at": "2026-12-24T11:16:57.566Z"
+  },
+  {
+    "id": "sebi_investor",
+    "url": "https://investor.sebi.gov.in/",
+    "label": "SEBI Investor portal",
+    "role": "reference",
+    "status": 200,
+    "chars": 2956,
+    "brokerage_mentions": 0,
+    "usable_as_fact": false,
+    "saved": true,
+    "checked_at": "2026-12-24T11:16:57.566Z"
+  }
+]

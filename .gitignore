@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.env
+.env.local
+.env*.local
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+__pycache__
+# generated at runtime
+data/cache
+data/03_outputs
+data/04_approval
+data/05_mcp_output
+data/01_reviews/reviews_raw.csv

@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #FBFAF7;
+  --color-mint: #BFE8D6;
+  --color-mint-ink: #1F5E4A;
+  --color-lavender: #DCD6F7;
+  --color-sky: #D6EAF8;
+  --color-peach: #FDE2CF;
+  --color-rose: #F8D7DA;
+  --color-ink: #2B2D33;
+  --color-muted: #6B7280;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+html, body { background: var(--color-cream); color: var(--color-ink); }
+
+@keyframes soft-pulse { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
+.dot { animation: soft-pulse 1.2s infinite ease-in-out; }
+.dot:nth-child(2) { animation-delay: .15s; }
+.dot:nth-child(3) { animation-delay: .3s; }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; opacity: .7; } }
+
+.prose-pulse h1 { font-size: 1.15rem; font-weight: 650; margin: 0 0 .25rem; }
+.prose-pulse h2 { font-size: .95rem; font-weight: 650; margin: 1.1rem 0 .35rem; color: #1F5E4A; }
+.prose-pulse p, .prose-pulse li { font-size: .93rem; line-height: 1.55; }
+.prose-pulse ol, .prose-pulse ul { padding-left: 1.2rem; margin: .2rem 0; }
+.prose-pulse ol { list-style: decimal; }
+.prose-pulse ul { list-style: disc; }
+.prose-pulse a { color: #1F5E4A; text-decoration: underline; text-underline-offset: 3px; }

@@ -1,0 +1,52 @@
+{
+  "raw_rows": 9000,
+  "in_window": 9000,
+  "after_empty": 9000,
+  "after_dupes": 4264,
+  "dropped_short_lt8_words": 2848,
+  "dropped_non_latin_script": 42,
+  "pii_masked_rows": 0,
+  "clean_rows": 1374,
+  "date_range": [
+    "2026-10-11",
+    "2026-12-23"
+  ],
+  "rating_split": {
+    "1": 536,
+    "2": 71,
+    "3": 102,
+    "4": 133,
+    "5": 532
+  },
+  "avg_rating": 3.04,
+  "fee_mentions": {
+    "brokerage": 49,
+    "dp_charge": 3,
+    "exit_load": 0,
+    "amc_annual": 6,
+    "stamp_duty": 0,
+    "gst": 3,
+    "stt": 1,
+    "mtf_interest": 13,
+    "expense_ratio": 1,
+    "hidden_or_deducted": 17,
+    "any_fee_or_charge": 115
+  },
+  "top_fee_examples": {
+    "fee": "brokerage",
+    "examples": [
+      {
+        "rating": 4,
+        "text": "good to learn but brokerage is bad for beginers"
+      },
+      {
+        "rating": 1,
+        "text": "brokerage to har Le lete ho lekin jab baat tumhare app ki aati hai to order acche se execute nahin hota hai time per target hit nahin hota hai stop loss hit nahin hota hai Achanak se hota hai sab kuch"
+      },
+      {
+        "rating": 1,
+        "text": "This Application is very bad one because Brokerage amount is very High because My amount is Lossing in it. That's all."
+      }
+    ]
+  }
+}

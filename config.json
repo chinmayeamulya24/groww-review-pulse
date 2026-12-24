@@ -1,0 +1,20 @@
+{
+  "reviews": { "app_id": "com.nextbillion.groww", "window_days": 84, "min_words": 8, "csv": "data/01_reviews/reviews_clean.csv" },
+  "analysis": {
+    "max_themes": 5,
+    "top_themes": 3,
+    "quotes": 3,
+    "llm_sample_size": 300,
+    "fee_sample_cap": 150,
+    "recent_window_days": 7,
+    "min_fee_evidence": 3,
+    "quote_min_words": 12,
+    "quote_max_words": 60
+  },
+  "outputs": { "pulse_max_words": 250, "explainer_max_bullets": 6, "explainer_bullet_max_words": 30, "timezone": "Asia/Kolkata" },
+  "email": { "subject_template": "Weekly Product Pulse + Customer Clarification — {fee_name} ({date})" },
+  "mcp": { "backend": "local" },
+  "llm": { "temperature": 0.2, "max_tokens": 4096 },
+  "approval": { "token_ttl_minutes": 15 },
+  "prompt_version": "v1.1"
+}
