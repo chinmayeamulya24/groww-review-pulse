@@ -1,4 +1,4 @@
-import fs from "fs";
+﻿import fs from "fs";
 import { z } from "zod";
 import { abs, config } from "./config";
 import { loadReviews } from "./reviews";
@@ -29,7 +29,8 @@ const LlmShape = z.object({
 type LlmOut = z.infer<typeof LlmShape>;
 
 const prompt = () => fs.readFileSync(abs("prompts", "insights.md"), "utf8");
-const slim = (r: Review) => ({ id: r.review_id, rating: r.rating, date: r.date.slice(0, 10), text: r.text.slice(0, 400) });
+// Short ids (first 8 chars) and trimmed text keep the prompt small; code maps them back to full ids.
+const slim = (r: Review) => ({ id: r.review_id.slice(0, 8), rating: r.rating, text: r.text.slice(0, 300) });
 
 function build(feeName: string, reviews: Review[], feeReviews: Review[]): string {
   return prompt()
@@ -51,6 +52,10 @@ export async function runInsights(w: WindowKey): Promise<Insights> {
   const pf = prefilter(w);
   const { rows } = loadReviews();
   const byId = new Map(rows.map((r) => [r.review_id, r]));
+  // The prompt uses 8-character ids. Resolve whatever the model returns (short or full) back to the real id.
+  const byShort = new Map(rows.map((r) => [r.review_id.slice(0, 8), r.review_id]));
+  const real = (id: string) => (byId.has(id) ? id : byShort.get(String(id).slice(0, 8)) ?? "");
+  const realList = (ids: string[]) => ids.map(real).filter(Boolean);
   const windowIds = new Set(pf.sample.map((r) => r.review_id));
   const feeIds = new Set(pf.fee.evidence.map((r) => r.review_id));
   const feeName = pf.fee.fee;
@@ -63,7 +68,7 @@ export async function runInsights(w: WindowKey): Promise<Insights> {
   );
 
   // M3 check: if the model returned fewer than 3 valid evidence reviews, retry once.
-  const validEvidence = (o: LlmOut) => uniq(o.fee_issue.evidence_review_ids).filter((id) => feeIds.has(id) && feeRe.test(byId.get(id)!.text));
+  const validEvidence = (o: LlmOut) => uniq(realList(o.fee_issue.evidence_review_ids)).filter((id) => feeIds.has(id) && feeRe.test(byId.get(id)!.text));
   if (validEvidence(out).length < config.analysis.min_fee_evidence) {
     out = await llmJson(
       "You return only valid JSON. You never invent review ids.",
@@ -75,7 +80,7 @@ export async function runInsights(w: WindowKey): Promise<Insights> {
   // --- themes: drop unknown ids, recompute counts, cap at max, sort by count ---
   const themes: Theme[] = out.themes
     .map((t) => {
-      const ids = uniq(t.review_ids).filter((id) => windowIds.has(id));
+      const ids = uniq(realList(t.review_ids)).filter((id) => windowIds.has(id));
       return { name: t.name.trim(), description: t.description.trim(), sentiment: t.sentiment, review_ids: ids, count: ids.length };
     })
     .filter((t) => t.count > 0)
@@ -94,7 +99,7 @@ export async function runInsights(w: WindowKey): Promise<Insights> {
   const used = new Set<string>();
   top.forEach((themeName, i) => {
     const theme = themes.find((t) => t.name === themeName)!;
-    const proposed = out.quote_ids[i];
+    const proposed = out.quote_ids[i] ? real(out.quote_ids[i]) : "";
     let pick: Review | undefined;
     const p = proposed ? byId.get(proposed) : undefined;
     if (p && theme.review_ids.includes(p.review_id) && isEligibleQuote(p) && !used.has(p.review_id)) pick = p;
@@ -118,10 +123,12 @@ export async function runInsights(w: WindowKey): Promise<Insights> {
     // fall back to the highest-scoring real fee reviews rather than failing the whole run
     evidence = uniq([...evidence, ...pf.fee.evidence.map((r) => r.review_id)]).slice(0, config.analysis.min_fee_evidence + 2);
   }
-  const inFee = (ids: string[]) => uniq(ids).filter((id) => feeIds.has(id));
+  const inFee = (ids: string[]) => uniq(realList(ids)).filter((id) => feeIds.has(id) && feeRe.test(byId.get(id)!.text));
   const high = inFee(out.fee_issue.high_or_expensive_ids);
   const hidden = inFee(out.fee_issue.hidden_or_unexpected_ids).filter((id) => !high.includes(id));
   const unclear = inFee(out.fee_issue.unclear_ids).filter((id) => !high.includes(id) && !hidden.includes(id));
+  // Evidence = every review the model classified (all verified to exist and to mention the fee) plus what it cited.
+  evidence = uniq([...evidence, ...high, ...hidden, ...unclear]);
 
   const evidenceMap: Insights["evidence"] = {};
   const addEv = (id: string) => {
@@ -155,3 +162,4 @@ export async function runInsights(w: WindowKey): Promise<Insights> {
     generated_at: new Date().toISOString(),
   };
 }
+

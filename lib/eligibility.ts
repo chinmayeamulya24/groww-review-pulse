@@ -26,7 +26,10 @@ export function trimQuote(text: string): string {
   const t = text.replace(/\s+/g, " ").trim();
   const sentences = t.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) || [t];
   if (sentences.length <= 2) return t;
-  return sentences.slice(0, 2).join(" ") + " …";
+  const kept = sentences.slice(0, 2).join(" ");
+  const rest = t.slice(kept.length).trim();
+  // Only add the ellipsis when something meaningful was cut (more than a couple of words).
+  return rest.split(/\s+/).length > 2 ? kept + " …" : t;
 }
 
 /** Is `quote` exactly the review text, or a sentence-trimmed prefix of it? (used by tests T2) */

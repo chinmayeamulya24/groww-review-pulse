@@ -20,7 +20,9 @@ export function loadManifest(): Manifest {
 
 // Which saved pages explain which fee. Only brokerage has official fact pages in this version.
 const FEE_SOURCES: Record<string, string[]> = {
-  brokerage: ["groww_pricing", "groww_help_fees", "sebi_brokerage"],
+  // Order matters: the two cited links (D1) are the main source groww.in/pricing, then the SEBI regulator page.
+  // Facts are written ONLY from these two pages, so every bullet traces to a cited link.
+  brokerage: ["groww_pricing", "sebi_brokerage"],
 };
 const REFERENCE_FALLBACK = "sebi_investor";
 

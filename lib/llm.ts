@@ -54,7 +54,9 @@ async function callProvider(system: string, user: string): Promise<string> {
         {
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: "user", parts: [{ text: user }] }],
-          generationConfig: { temperature: t, maxOutputTokens: max, responseMimeType: "application/json" },
+          // thinkingBudget 0: this model's hidden "thinking" tokens otherwise eat the output budget
+          // and the JSON reply gets cut off (finishReason MAX_TOKENS). Our tasks are extraction, not reasoning.
+          generationConfig: { temperature: t, maxOutputTokens: max, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
         },
       )) as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } };
       if (d.promptFeedback?.blockReason) throw new LlmError(`The model refused the request (${d.promptFeedback.blockReason}).`, "refusal");

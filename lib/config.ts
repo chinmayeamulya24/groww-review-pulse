@@ -19,10 +19,11 @@ export const ROOT = process.cwd();
 export const abs = (...p: string[]) => path.join(ROOT, ...p);
 export const config: Config = JSON.parse(fs.readFileSync(abs("config.json"), "utf8"));
 
-// Vercel's disk is read-only except /tmp. Everything we generate goes under OUT_DIR.
+// Vercel's disk is read-only except /tmp. Everything we generate goes under the output dir.
 export const IS_VERCEL = !!process.env.VERCEL;
-export const OUT_DIR = process.env.OUT_DIR || (IS_VERCEL ? "/tmp/output" : abs("data"));
-export const out = (...p: string[]) => path.join(OUT_DIR, ...p);
+/** Read on every call so tests can point OUT_DIR at a temp folder. */
+export const outDir = () => process.env.OUT_DIR || (IS_VERCEL ? "/tmp/output" : abs("data"));
+export const out = (...p: string[]) => path.join(outDir(), ...p);
 export const ensureDir = (d: string) => fs.mkdirSync(d, { recursive: true });
 
 export function istDate(d = new Date()): string {

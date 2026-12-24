@@ -1,11 +1,12 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Link2, Loader2,
+  AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronRight, Clock, FileText, Link2, Loader2,
   Mail, MessageSquareQuote, PlayCircle, RefreshCcw, ShieldCheck, Star, ThumbsUp, XCircle,
 } from "lucide-react";
 import { Markdown } from "./md";
+import { OutputsView, type Outputs } from "./outputs";
 
 type Win = "recent" | "full";
 type Ev = { review_id: string; rating: number; date: string; text: string };
@@ -32,6 +33,7 @@ type Action = { tool: string; arguments: Record<string, unknown> };
 type Prepared = { token: string; expires_at: number; backend: string; actions: Action[] };
 type Result = { tool: string; ok: boolean; result: Record<string, unknown> | null; error?: string };
 type Approved = { decision: string; message: string; results?: Result[]; log?: Record<string, unknown>[] };
+type Sample = { meta?: { run_at?: string; window?: string }; notes_markdown: string; email: Outputs["email"]; eml: string; txt: string };
 
 const TABS = ["Reviews", "Insights", "Weekly pulse", "Fee explainer", "Approval"] as const;
 type Tab = (typeof TABS)[number];
@@ -99,6 +101,8 @@ export default function Home() {
   const [exp, setExp] = useState<Explainer | null>(null);
   const [prep, setPrep] = useState<Prepared | null>(null);
   const [done, setDone] = useState<Approved | null>(null);
+  const [sample, setSample] = useState<Sample | null>(null);
+  const [sampleErr, setSampleErr] = useState("");
   const [busy, setBusy] = useState<string>("");
   const [err, setErr] = useState<string>("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -114,13 +118,13 @@ export default function Home() {
       const a = await call<{ insights: Insights }>("/api/insights", { window: win, refresh });
       setIns(a.insights); setTab("Insights");
       setBusy("Writing the weekly pulse…");
-      const b = await call<{ pulse: Pulse }>("/api/pulse", { window: win, refresh });
+      const b = await call<{ pulse: Pulse }>("/api/pulse", { window: win, refresh, insights: a.insights });
       setPulse(b.pulse);
       setBusy("Writing the fee explainer from official pages…");
-      const c = await call<{ explainer: Explainer }>("/api/explainer", { window: win, refresh });
+      const c = await call<{ explainer: Explainer }>("/api/explainer", { window: win, refresh, insights: a.insights });
       setExp(c.explainer);
       setBusy("Preparing the actions for approval…");
-      const d = await call<Prepared>("/api/prepare", { window: win });
+      const d = await call<Prepared>("/api/prepare", { window: win, insights: a.insights, pulse: b.pulse, explainer: c.explainer });
       setPrep(d);
       setSecs(Math.round((Date.now() - t0) / 100) / 10);
     } catch (e) {
@@ -134,7 +138,7 @@ export default function Home() {
     if (!prep) return;
     setErr(""); setBusy(decision === "approve" ? "Running the approved actions…" : "Rejecting…");
     try {
-      const r = await call<Approved>("/api/approve", { token: prep.token, decision });
+      const r = await call<Approved>("/api/approve", { token: prep.token, decision, actions: prep.actions });
       setDone(r);
       setPrep(null);
     } catch (e) {
@@ -144,8 +148,14 @@ export default function Home() {
     }
   };
 
-  const emailAction = (done?.results?.find((r) => r.tool === "create_email_draft")?.result || null) as Record<string, string> | null;
-  const docAction = (done?.results?.find((r) => r.tool === "append_to_doc")?.result || null) as Record<string, string> | null;
+  const docRes = done?.results?.find((r) => r.tool === "append_to_doc")?.result as { entry?: string } | null | undefined;
+  const mailRes = done?.results?.find((r) => r.tool === "create_email_draft")?.result as { to: string; subject: string; body: string; x_unsent: string; eml: string; txt: string } | null | undefined;
+  const liveOutputs: Outputs | null = docRes?.entry && mailRes ? { entry: docRes.entry, email: { to: mailRes.to, subject: mailRes.subject, body: mailRes.body, x_unsent: mailRes.x_unsent }, eml: mailRes.eml, txt: mailRes.txt } : null;
+  const sampleOutputs: Outputs | null = sample ? { entry: sample.notes_markdown, email: sample.email, eml: sample.eml, txt: sample.txt } : null;
+  const loadSample = async () => {
+    setSampleErr("");
+    try { setSample(await call<Sample>("/api/sample")); } catch (e) { setSampleErr((e as Error).message); }
+  };
   const mail = prep?.actions.find((a) => a.tool === "create_email_draft")?.arguments as { to: string; subject: string; body: string } | undefined;
 
   return (
@@ -369,25 +379,30 @@ export default function Home() {
                   {r.error && <p>{r.error}</p>}
                 </div>
               ))}
-              {docAction?.entry && (
-                <div className="mt-3"><h3 className="mb-1 flex items-center gap-2 text-[14px] font-semibold"><FileText size={15} />Doc entry appended (notes_log.md)</h3>
-                  <div className="max-h-[260px] overflow-auto rounded-xl border border-[#EEEBE4] bg-white p-3"><Markdown text={String(docAction.entry)} /></div></div>
-              )}
-              {emailAction && (
-                <p className="mt-3 flex items-center gap-2 text-[13.5px]"><Mail size={15} />Email draft created: <strong>{emailAction.subject}</strong> <Badge tone="peach">DRAFT — not sent</Badge></p>
-              )}
-              {done.decision === "approve" && (
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <a className="inline-flex items-center gap-2 rounded-2xl border border-[#E2DED5] bg-white px-4 py-2.5 text-[14px] font-semibold hover:bg-[#F4F2EC]" href="/api/approve?file=notes_log.md"><Download size={15} />notes_log.md</a>
-                  <a className="inline-flex items-center gap-2 rounded-2xl border border-[#E2DED5] bg-white px-4 py-2.5 text-[14px] font-semibold hover:bg-[#F4F2EC]" href="/api/approve?file=email_draft.eml"><Download size={15} />email_draft.eml</a>
-                </div>
-              )}
+              {liveOutputs && <div className="mt-4"><OutputsView o={liveOutputs} /></div>}
               {done.log && done.log.length > 0 && (
                 <details className="mt-4"><summary className="cursor-pointer text-[13px] font-semibold text-muted">Approval log</summary>
                   <pre className="mt-2 max-h-[200px] overflow-auto rounded-xl bg-[#F6F4EF] p-3 text-[11.5px]">{done.log.map((l) => JSON.stringify(l)).join("\n")}</pre></details>
               )}
             </Card>
           )}
+
+          <Card>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-[15px] font-semibold">Sample output</h2>
+              {!sample ? (
+                <button type="button" onClick={loadSample} className="inline-flex items-center gap-1.5 rounded-lg text-[14px] font-semibold text-mint-ink underline decoration-mint-ink/30 underline-offset-4 hover:decoration-mint-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mint-ink/40">
+                  <Link2 size={14} strokeWidth={1.75} />View last committed sample run
+                </button>
+              ) : (
+                <button type="button" onClick={() => setSample(null)} className="text-[13px] font-semibold text-muted underline underline-offset-4">Hide sample</button>
+              )}
+            </div>
+            <p className="mt-1 text-[13px] text-muted">An approved run committed to the repo (docs/). Reviewers can read it before approving anything.</p>
+            {sampleErr && <div className="mt-3"><ErrorBox text={sampleErr} /></div>}
+            {sampleOutputs && <div className="mt-4"><OutputsView o={sampleOutputs} /></div>}
+          </Card>
+
         </div>
       )}
 

@@ -24,28 +24,35 @@ export async function listTools(backend?: Backend): Promise<string[]> {
   }
 }
 
-/** Runs the calls in order. Refuses any tool that is not on the two-tool allow-list. */
+/**
+ * Runs the calls in order on any connected MCP client (ours, or a remote server later).
+ * Refuses every tool that is not on the two-tool allow-list, even if the server offers it (e.g. a send tool).
+ */
+export async function runToolCallsOn(client: Client, calls: ToolCall[]): Promise<ToolResult[]> {
+  const results: ToolResult[] = [];
+  const available = new Set((await client.listTools()).tools.map((t) => t.name));
+  for (const c of calls) {
+    if (!(TOOL_NAMES as readonly string[]).includes(c.tool) || !available.has(c.tool)) {
+      results.push({ tool: c.tool, ok: false, result: null, error: `Tool "${c.tool}" is not allowed.` });
+      break;
+    }
+    const res = await client.callTool({ name: c.tool, arguments: c.arguments as Record<string, unknown> });
+    const text = (res.content as { type: string; text?: string }[] | undefined)?.find((x) => x.type === "text")?.text || "{}";
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (res.isError) {
+      results.push({ tool: c.tool, ok: false, result: null, error: String(parsed.error || "tool failed") });
+      break; // do not run the second action if the first failed
+    }
+    results.push({ tool: c.tool, ok: true, result: parsed });
+  }
+  return results;
+}
+
 export async function runToolCalls(calls: ToolCall[], backend?: Backend): Promise<ToolResult[]> {
   const { client, close } = await connect(backend);
-  const results: ToolResult[] = [];
   try {
-    const available = new Set((await client.listTools()).tools.map((t) => t.name));
-    for (const c of calls) {
-      if (!(TOOL_NAMES as readonly string[]).includes(c.tool) || !available.has(c.tool)) {
-        results.push({ tool: c.tool, ok: false, result: null, error: `Tool "${c.tool}" is not allowed.` });
-        break;
-      }
-      const res = await client.callTool({ name: c.tool, arguments: c.arguments as Record<string, unknown> });
-      const text = (res.content as { type: string; text?: string }[] | undefined)?.find((x) => x.type === "text")?.text || "{}";
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (res.isError) {
-        results.push({ tool: c.tool, ok: false, result: null, error: String(parsed.error || "tool failed") });
-        break; // do not run the second action if the first failed
-      }
-      results.push({ tool: c.tool, ok: true, result: parsed });
-    }
+    return await runToolCallsOn(client, calls);
   } finally {
     await close();
   }
-  return results;
 }

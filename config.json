@@ -14,7 +14,7 @@
   "outputs": { "pulse_max_words": 250, "explainer_max_bullets": 6, "explainer_bullet_max_words": 30, "timezone": "Asia/Kolkata" },
   "email": { "subject_template": "Weekly Product Pulse + Customer Clarification — {fee_name} ({date})" },
   "mcp": { "backend": "local" },
-  "llm": { "temperature": 0.2, "max_tokens": 4096 },
+  "llm": { "temperature": 0.2, "max_tokens": 8192 },
   "approval": { "token_ttl_minutes": 15 },
-  "prompt_version": "v1.1"
+  "prompt_version": "v1.1.1"
 }
