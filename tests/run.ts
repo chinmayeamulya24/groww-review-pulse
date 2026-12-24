@@ -278,6 +278,18 @@ async function status(p: Promise<unknown>): Promise<number> {
   delete process.env.OUT_DIR;
   fs.rmSync(cold, { recursive: true, force: true });
 
+  await t("T13a", "seed keys match the deployed CSV: hash is the same for the repo (LF) copy and a Windows (CRLF) checkout", () => {
+    const repoCopy = execSync("git show HEAD:data/01_reviews/reviews_clean.csv", { maxBuffer: 1e8 }).toString("utf8");
+    const disk = fs.readFileSync(path.join(process.cwd(), "data", "01_reviews", "reviews_clean.csv"), "utf8");
+    const h = (s: string) => require("crypto").createHash("sha256").update(s.replace(/\r\n/g, "\n")).digest("hex").slice(0, 16);
+    const man = JSON.parse(fs.readFileSync(path.join(process.cwd(), "data", "seed", "manifest.json"), "utf8"));
+    assert(h(repoCopy) === h(disk), "repo and disk CSV hash differently");
+    assert(loadReviews().hash === h(repoCopy), "the app's CSV hash does not ignore line endings");
+    assert(man.csv_hash === h(repoCopy), `seed manifest csv_hash ${man.csv_hash} does not match the deployed CSV ${h(repoCopy)}`);
+    for (const f of man.files) assert(fs.existsSync(path.join(process.cwd(), "data", "seed", f.file)), `missing seed file ${f.file}`);
+    return `csv hash ${h(repoCopy)} = seed manifest; ${man.files.length} seed files present`;
+  });
+
   await t("T13", "seed lookup: used before the LLM; a seed for another CSV/prompt never matches; refresh skips seeds", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-seedtest-"));
     process.env.OUT_DIR = dir;

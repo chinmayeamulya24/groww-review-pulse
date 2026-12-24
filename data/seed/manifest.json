@@ -1,6 +1,6 @@
 {
   "note": "Committed results from fresh Gemini runs. File names are cache keys: sha256(csv) + window + step + prompt version. Rebuild with: npm run seed -- --restart",
-  "csv_hash": "4c4406c61ca85cc2",
+  "csv_hash": "1077b23da426135a",
   "prompt_version": "v1.3",
   "llm_model": "gemini-3.5-flash-lite",
   "built_at": "2026-12-24T13:28:07.596Z",
@@ -8,32 +8,32 @@
     {
       "window": "recent",
       "step": "insights",
-      "file": "853308f57bf8aa7b422b1d04.json"
+      "file": "b7a4711ee850cbf95019631e.json"
     },
     {
       "window": "recent",
       "step": "pulse",
-      "file": "a80453f726bed15be2cfc94b.json"
+      "file": "99deafc3e722f8b92da0470a.json"
     },
     {
       "window": "recent",
       "step": "explainer",
-      "file": "f5c0e7d4b544c8ef6de2987e.json"
+      "file": "933c08ede21b73ffd0e7f3fb.json"
     },
     {
       "window": "full",
       "step": "insights",
-      "file": "570c5352e799cde65d247679.json"
+      "file": "ec540bad6f5b519c7933de19.json"
     },
     {
       "window": "full",
       "step": "pulse",
-      "file": "996d80aa4840b40d78f99c81.json"
+      "file": "002920f556c2d00bf66d946b.json"
     },
     {
       "window": "full",
       "step": "explainer",
-      "file": "1e2ac1ffc1cc6ff5cdb8a045.json"
+      "file": "0544ce4fdaeab468ba1d87bc.json"
     }
   ]
 }

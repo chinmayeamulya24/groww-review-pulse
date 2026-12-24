@@ -21,7 +21,9 @@ export function loadReviews(): { rows: Review[]; hash: string } {
       source: r.source || "play_store",
     }))
     .filter((r) => r.review_id && r.text && r.rating >= 1 && r.rating <= 5);
-  cache = { rows, hash: crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16) };
+  // Hash the CSV with line endings normalised to LF. Git on Windows checks the file out with CRLF, while Vercel builds
+  // from the repo copy with LF; without this the hash (and so every committed seed key) would differ between them.
+  cache = { rows, hash: crypto.createHash("sha256").update(raw.replace(/\r\n/g, "\n")).digest("hex").slice(0, 16) };
   return cache;
 }
 

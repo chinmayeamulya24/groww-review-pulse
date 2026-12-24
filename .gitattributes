@@ -1,0 +1,4 @@
+# Keep data files byte-identical on every machine (Windows checkouts, Vercel builds).
+# The CSV's sha256 is part of every cache key, so a line-ending change would silently invalidate the committed seeds.
+*.csv  text eol=lf
+*.json text eol=lf
